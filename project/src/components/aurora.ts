@@ -51,31 +51,41 @@ const AURORA_FRAGMENT = /* glsl */ `
     float drift = t * 0.14;
     float fold = fbm(vec2(vUv.x * 1.6 + drift, uSeed * 5.0 + t * 0.2));
     float warp = fbm(vec2(vUv.x * 3.2 - drift * 1.8, uSeed * 3.0 + t * 0.27));
+    float sway = fbm(vec2(vUv.x * 0.8 + drift * 0.6, uSeed * 9.0 + t * 0.15));
 
-    // Undulating ribbon spine across the upper sky.
-    float spine = 0.62 + 0.05 * sin(vUv.x * 2.4 + uSeed * 3.1 + t * 0.4)
-      + (fold - 0.5) * 0.16 + (warp - 0.5) * 0.08;
+    // Undulating ribbon spine: layered low-frequency waves over multi-octave
+    // noise, continuous across the whole width (no column spacing).
+    float spine = 0.62
+      + 0.045 * sin(vUv.x * 2.1 + uSeed * 3.1 + t * 0.4)
+      + 0.03 * sin(vUv.x * 3.7 - t * 0.31 + uSeed * 1.7)
+      + (fold - 0.5) * 0.18 + (warp - 0.5) * 0.09 + (sway - 0.5) * 0.07;
 
-    // Curtain coordinates relative to the spine: emission above, feathered below.
+    // Curtain coordinates relative to the spine: emission hangs below the
+    // spine, feathering upward and fading with depth.
     float d = spine - vUv.y;
-    float band = exp(-pow(d * 7.0, 2.0)) * step(0.02, d + 0.28)
-      * smoothstep(-0.3, 0.02, d);
-    band *= smoothstep(-0.32, -0.02, d);
+    float band = exp(-pow(d * 5.5, 2.0)) * smoothstep(-0.3, -0.02, d);
 
-    // Delicate thin vertical striations sliding at different speeds.
-    float rays = 0.5 + 0.5 * sin(vUv.x * 210.0 + fold * 14.0 + t * 1.9 + uSeed);
-    rays = pow(mix(0.3, 1.0, rays), 1.7);
-    rays *= 0.55 + 0.45 * (0.5 + 0.5 * sin(vUv.x * 74.0 - fold * 10.0 + t * 1.1));
+    // Fine, dense vertical striations. Their floor stays well above zero so
+    // the curtain reads as one seamless sheet, never discrete pillars.
+    float rayPhase = vUv.x * 150.0 + fold * 18.0 + warp * 9.0
+      + d * 9.0 * (warp - 0.5) * 2.0 + t * 1.6 + uSeed;
+    float rays = 0.5 + 0.5 * sin(rayPhase);
+    rays = 0.62 + 0.38 * pow(rays, 1.6);
+    rays *= 0.7 + 0.3 * (0.5 + 0.5 * sin(vUv.x * 61.0 - fold * 12.0 + t * 1.05));
 
-    // Vertical decay: rays stretch upward from the spine and fade with height.
-    float above = max(d, 0.0);
-    float stretch = exp(-above * 5.2);
+    // Vertical decay: emission fades with distance below the spine.
+    float depth = max(d, 0.0);
+    float stretch = exp(-depth * 5.2);
 
-    // Long-form evolution: curtains brighten, dissolve into wisps, and reform.
-    float envelope = fbm(vec2(vUv.x * 1.1 + uSeed * 7.0, t * 0.3));
-    envelope = 0.35 + 0.65 * smoothstep(0.22, 0.7, envelope);
+    // Long-form evolution: gentle brightening and dimming across the sky,
+    // low-frequency only so the sheet never breaks into blobs.
+    float envelope = fbm(vec2(vUv.x * 0.9 + uSeed * 7.0, t * 0.3));
+    envelope = 0.45 + 0.55 * smoothstep(0.15, 0.75, envelope);
 
-    float glow = band * rays * stretch * envelope * 2.1;
+    // Gentle horizontal falloff only at the far left/right edges of the sky.
+    float edge = smoothstep(0.0, 0.09, vUv.x) * smoothstep(1.0, 0.91, vUv.x);
+
+    float glow = band * rays * stretch * envelope * edge * 2.1;
     glow = max(glow, 0.0);
 
     // Palette: emerald/teal at the lower edge rising into violet/lavender fringes.
